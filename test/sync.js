@@ -1,6 +1,8 @@
 import { test } from 'uvu';
 import * as assert from 'uvu/assert';
 import { join, normalize } from 'path';
+import { tmpdir } from 'os';
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, unlinkSync, rmdirSync } from 'fs';
 import { totalist } from '../src/sync';
 
 const fixtures = join(__dirname, 'fixtures');
@@ -50,5 +52,40 @@ test('usage :: absolute', () => {
 	assert.equal(styles, ['aaa/index.css', 'bbb/ccc/index.css', 'bbb/index.css'].map(normalize), 'style `name` values are expected');
 });
 
+
+test('usage :: symlink cycle', () => {
+	let dir = mkdtempSync(join(tmpdir(), 'totalist-sync-'));
+	let sub = join(dir, 'sub');
+	mkdirSync(sub);
+	writeFileSync(join(dir, 'file.txt'), 'hello');
+
+	let hasSymlink = true;
+	try {
+		let type = process.platform === 'win32' ? 'junction' : 'dir';
+		symlinkSync(dir, join(sub, 'loop'), type);
+	} catch (err) {
+		hasSymlink = false;
+	}
+
+	if (!hasSymlink) {
+		unlinkSync(join(dir, 'file.txt'));
+		rmdirSync(sub);
+		rmdirSync(dir);
+		return console.log('~> skipping, cannot create symlinks here');
+	}
+
+	// a directory that links back to an ancestor used to stack-overflow / ELOOP
+	let names = [];
+	totalist(dir, (name) => {
+		names.push(name);
+	});
+
+	assert.equal(names, ['file.txt']);
+
+	unlinkSync(join(sub, 'loop'));
+	unlinkSync(join(dir, 'file.txt'));
+	rmdirSync(sub);
+	rmdirSync(dir);
+});
 
 test.run();
