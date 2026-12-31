@@ -1,6 +1,8 @@
 import { test } from 'uvu';
 import * as assert from 'uvu/assert';
 import { join, normalize } from 'path';
+import { mkdtempSync, symlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { totalist } from '../src/async';
 
 const fixtures = join(__dirname, 'fixtures');
@@ -51,5 +53,25 @@ test('(async) usage :: absolute', async () => {
 	assert.equal(styles.sort(), ['aaa/index.css', 'bbb/ccc/index.css', 'bbb/index.css'].map(normalize).sort(), 'style `name` values are expected');
 });
 
+
+// Symlink creation may require privileges on Windows (in the CI matrix),
+// so only register this test where it can run.
+if (process.platform !== 'win32') {
+	test('(async) usage :: broken symlink', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'totalist-'));
+		writeFileSync(join(dir, 'real.txt'), 'hi');
+		symlinkSync(join(dir, 'missing.txt'), join(dir, 'broken.txt'));
+
+		let names = [];
+		let broken;
+		await totalist(dir, (name, abs, stats) => {
+			names.push(name);
+			if (name === 'broken.txt') broken = stats;
+		});
+
+		assert.equal(names.sort(), ['broken.txt', 'real.txt'], 'lists broken symlink instead of rejecting');
+		assert.ok(broken.isSymbolicLink(), 'broken symlink stats come from lstat');
+	});
+}
 
 test.run();
